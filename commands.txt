@@ -1,0 +1,152 @@
+SET E Ride-Sharing Kafka Project - Demo Commands (In Proper Order)
+
+Use these commands exactly in sequence during your explanation/demo.
+Run all commands from project root:
+C:\Users\SEAN\OneDrive\Desktop\ride-sharing-kafka
+
+1) Validate Docker is running
+Command:
+docker info
+What it does:
+Checks that Docker daemon is active. If this fails, start Docker Desktop first.
+
+2) Start ZooKeeper + Kafka cluster
+Command:
+docker compose up -d
+What it does:
+Starts 3 ZooKeeper nodes and 3 Kafka brokers in background mode.
+
+3) Show cluster state
+Command:
+docker compose ps
+What it does:
+Displays all services and their health status (should become healthy).
+
+4) Create Kafka topics (required by project)
+Command:
+docker compose exec kafka1 bash -lc "kafka-topics --bootstrap-server kafka1:19092 --create --if-not-exists --topic driver-locations --partitions 128 --replication-factor 3"
+What it does:
+Creates high-throughput location topic with per-driver ordering using message keys.
+
+Command:
+docker compose exec kafka1 bash -lc "kafka-topics --bootstrap-server kafka1:19092 --create --if-not-exists --topic ride-requests --partitions 32 --replication-factor 3"
+What it does:
+Creates ride requests topic.
+
+Command:
+docker compose exec kafka1 bash -lc "kafka-topics --bootstrap-server kafka1:19092 --create --if-not-exists --topic ride-updates --partitions 32 --replication-factor 3"
+What it does:
+Creates ride updates topic.
+
+5) Verify topic configuration
+Command:
+docker compose exec kafka1 bash -lc "kafka-topics --bootstrap-server kafka1:19092 --describe --topic driver-locations | head -n 1"
+What it does:
+Shows partitions and replication factor for driver-locations.
+
+Command:
+docker compose exec kafka1 bash -lc "kafka-topics --bootstrap-server kafka1:19092 --describe --topic ride-requests | head -n 1"
+What it does:
+Shows partitions and replication factor for ride-requests.
+
+Command:
+docker compose exec kafka1 bash -lc "kafka-topics --bootstrap-server kafka1:19092 --describe --topic ride-updates | head -n 1"
+What it does:
+Shows partitions and replication factor for ride-updates.
+
+6) Build producer and consumer images
+Command:
+docker build -t ride-producer ./producer
+What it does:
+Builds the Python producer image that simulates driver GPS updates.
+
+Command:
+docker build -t ride-consumer ./consumer
+What it does:
+Builds the Python consumer image that processes location events.
+
+7) Start consumer first (Terminal 1)
+Command:
+docker run --rm --name ride-consumer-test --network ride-sharing-kafka_ride-net -e KAFKA_BOOTSTRAP_SERVERS=kafka1:19092,kafka2:19092,kafka3:19092 -e KAFKA_TOPIC=driver-locations -e KAFKA_GROUP_ID=location-processor-group ride-consumer
+What it does:
+Starts a scalable consumer instance in group location-processor-group.
+
+8) Start producer (Terminal 2)
+Command:
+docker run --rm --name ride-producer-test --network ride-sharing-kafka_ride-net -e KAFKA_BOOTSTRAP_SERVERS=kafka1:19092,kafka2:19092,kafka3:19092 -e KAFKA_TOPIC=driver-locations -e NUM_DRIVERS=6 -e SLEEP_SECONDS=2 ride-producer
+What it does:
+Publishes simulated Mumbai driver locations every 2 seconds.
+
+9) Explain real-time flow while logs are running
+Command:
+docker logs --tail 30 ride-producer-test
+What it does:
+Shows producer events being sent.
+
+Command:
+docker logs --tail 30 ride-consumer-test
+What it does:
+Shows consumer processing and simulated WebSocket push logs.
+
+10) Twist demo: ZooKeeper node failure
+Command:
+docker compose stop zookeeper2
+What it does:
+Simulates failure of one ZooKeeper node.
+
+Command:
+docker compose ps
+What it does:
+Shows zookeeper2 stopped while Kafka brokers remain healthy.
+
+Command:
+docker logs --tail 30 ride-producer-test
+What it does:
+Proves producer keeps sending events after node failure.
+
+Command:
+docker logs --tail 30 ride-consumer-test
+What it does:
+Proves consumer keeps receiving due to remaining ZooKeeper quorum (2/3).
+
+10A) Show ZooKeeper re-election / current leader-follower state (explicit proof)
+Command:
+docker compose logs --tail 80 zookeeper1 zookeeper2 zookeeper3
+What it does:
+Shows recent ZooKeeper events; around failure you may see LOOKING/LEADING/FOLLOWING transitions.
+
+Command:
+docker compose exec zookeeper1 bash -lc "echo mntr | nc localhost 2181 | grep zk_server_state"
+What it does:
+Prints zookeeper1 role (leader or follower).
+
+Command:
+docker compose exec zookeeper3 bash -lc "echo mntr | nc localhost 2181 | grep zk_server_state"
+What it does:
+Prints zookeeper3 role (leader or follower). Exactly one should be leader.
+
+11) Recover failed node
+Command:
+docker compose start zookeeper2
+What it does:
+Brings failed ZooKeeper node back and restores full ensemble.
+
+12) Stop app test containers after demo
+Command:
+docker stop ride-producer-test ride-consumer-test
+What it does:
+Stops temporary demo producer and consumer containers.
+
+13) (Optional) Stop entire cluster after presentation
+Command:
+docker compose down
+What it does:
+Stops and removes containers/network for the project.
+
+Command:
+docker compose down -v
+What it does:
+Also removes volumes (deletes Kafka/ZooKeeper persisted data).
+
+Quick explanation line for teacher:
+"I built a 3-node ZooKeeper + 3-broker Kafka cluster, created replicated topics, streamed real-time keyed driver location events, consumed them with a scalable consumer group, and demonstrated fault tolerance by stopping one ZooKeeper node while the system continued operating due to quorum."
